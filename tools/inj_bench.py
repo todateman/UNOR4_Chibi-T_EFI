@@ -53,6 +53,9 @@ LOG_COLUMNS = [
     "波形ファイル",
     # 暖機（--warmup）とコイル抵抗（温度の目安）
     "オシロ_コイル抵抗_ohm", "暖機発数", "暖機パルス幅_ms", "暖機後コイル抵抗_ohm", "暖機波形ファイル",
+    # MotorDriver 新基板（Rev 2.13）では、インジェクタ側は DC-DC の 12V で、基板への入力電圧とは別になる。
+    # バッテリー電圧_V にはインジェクタ側の電圧（オシロの値）が入るので、基板入力（J4）の電圧はこの列に残す
+    "入力電圧_V",
 ]
 
 # 分割発数の目安に使う1発あたり噴射量の概算式（2026-08-22ログ PW=1〜6ms の回帰）
@@ -742,6 +745,7 @@ def do_burst(ctx, job):
         "密度_g/ml": fmt(a.density, 4),
         "噴射体積_ml": fmt(mass / a.density, 3) if mass is not None else "",
         "備考": job.get("note", ""), "Serialコマンド": cmd,
+        "入力電圧_V": fmt(job.get("vin"), 2),
         "周期_ms": a.period_ms, "分割発数": sub, "実発数": n_fired,
         "実測幅_平均_us": done.get("w_mean_us", ""), "実測幅_最小_us": done.get("w_min_us", ""),
         "実測幅_最大_us": done.get("w_max_us", ""), "周期_最小_us": done.get("per_min_us", ""),
@@ -868,6 +872,7 @@ def load_plan(path, phases):
             "no": r.get("No", ""), "phase": r.get("フェーズ", ""), "rep": r.get("反復回数", ""),
             "pw_us": int(round(float(r["パルス幅_ms"]) * 1000)), "n": int(float(r["パルス数_N"])),
             "target_mpa": num("燃圧_MPa"), "target_v": num("バッテリー電圧_V"), "note": r.get("備考", ""),
+            "target_vin": num("入力電圧_V"),
         })
     if phases:
         order = [p.strip() for p in phases.split(",") if p.strip()]
@@ -1002,14 +1007,23 @@ def cmd_plan(a):
             job["scope_shot"] = ("first" if i % 2 == 0 else "last") if a.scope == "alt" else a.scope
             tv = f", 目標電圧 {job['target_v']}V" if job["target_v"] else ""
             tp = f", 目標燃圧 {job['target_mpa']}MPa" if job["target_mpa"] else ""
+            tvin = f", 基板入力 {job['target_vin']:g}V" if job.get("target_vin") else ""
             print(f"\n[{i + 1}/{len(todo)}] No.{job['no']} {job['phase']} 反復{job['rep']}: "
-                  f"{job['pw_us'] / 1000:g}ms x {job['n']}発{tp}{tv}")
+                  f"{job['pw_us'] / 1000:g}ms x {job['n']}発{tp}{tv}{tvin}")
+            job["vin"] = job.get("target_vin")
             if not a.simulate:
                 s = input("  条件を合わせて Enter（s=スキップ / q=終了）: ").strip().lower()
                 if s == "q":
                     break
                 if s == "s":
                     continue
+                if job["vin"] is not None:
+                    # 基板入力（J4）の実測値。電源の設定値と端子での値は配線の分だけ違う
+                    v = input(f"  基板入力電圧[V]（J4 で測った値。Enterで{job['vin']:g}）: ").strip()
+                    try:
+                        job["vin"] = float(v) if v else job["vin"]
+                    except ValueError:
+                        pass
             row = safe_burst(ctx, job)
             append_row(a.out, row)
     finally:

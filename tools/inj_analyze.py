@@ -54,6 +54,7 @@ def load(paths, exclude_notes):
                     "n": n, "mg": mass * 1000.0,
                     "p": fnum(r.get("燃圧平均_MPa")) or fnum(r.get("燃圧_MPa")),
                     "v": fnum(r.get("オシロ_電源電圧_V")) or fnum(r.get("バッテリー電圧_V")),
+                    "vin": fnum(r.get("入力電圧_V")),
                 })
     return rows
 
@@ -200,19 +201,35 @@ def main():
     print("  等価PW補正: 回帰範囲外（短パルス・長パルス）で、直線モデルからのずれをパルス幅に換算した値。")
 
     # --- 電圧別（a を共通として t0 を水準ごとに計算）---
-    volt_rows = [r for r in rows if r["v"] and r["phase"].startswith("P3")] or \
-                [r for r in rows if r["v"]]
-    vgroups = group_mean(volt_rows, "v", a.vtol) if volt_rows else []
+    # 新基板（DC-DC）の P3 は基板入力（入力電圧_V）を振り、インジェクタ側の電圧（v）は 12V のまま。
+    # 入力電圧_V がある行はそれで水準を分け、インジェクタ側の電圧は確認用に並べて出す
+    p3 = [r for r in rows if r["phase"].startswith("P3")]
+    by_vin = bool(p3) and all(r["vin"] for r in p3)
+    vkey = "vin" if by_vin else "v"
+    volt_rows = [r for r in p3 if r[vkey]] or [r for r in rows if r["v"]]
+    vgroups = group_mean(volt_rows, vkey, a.vtol) if volt_rows else []
     if len(vgroups) >= 2:
-        print("\n== 電圧ごとの実効オフセット（流量 a は共通として計算）==")
-        print("  電圧[V]  行数   t0[ms]   ばらつき[ms]")
+        if by_vin:
+            print("\n== 基板入力電圧ごとの実効オフセット（流量 a は共通として計算）==")
+            print("  入力[V]  行数   t0[ms]   ばらつき[ms]  インジェクタ側[V]")
+        else:
+            print("\n== 電圧ごとの実効オフセット（流量 a は共通として計算）==")
+            print("  電圧[V]  行数   t0[ms]   ばらつき[ms]")
         table = []
         for v, grp in vgroups:
             t = np.array([r["pw"] - (r["mg"] - kc) / (r["n"] * ka) for r in grp])
             sd = float(t.std(ddof=1)) if len(t) > 1 else float("nan")
-            print(f"{v:8.2f} {len(grp):5d} {t.mean():+8.3f} {sd:10.3f}")
-            table.append({"v": round(v, 2), "rows": len(grp), "t0_ms": round(float(t.mean()), 4)})
-        out["t0_by_voltage"] = table
+            item = {"v": round(v, 2), "rows": len(grp), "t0_ms": round(float(t.mean()), 4)}
+            if by_vin:
+                vinj = [r["v"] for r in grp if r["v"]]
+                vi = float(np.mean(vinj)) if vinj else float("nan")
+                print(f"{v:8.2f} {len(grp):5d} {t.mean():+8.3f} {sd:10.3f}   {vi:12.2f}")
+                item = {"vin": round(v, 2), "v_injector": round(vi, 2), "rows": len(grp),
+                        "t0_ms": round(float(t.mean()), 4)}
+            else:
+                print(f"{v:8.2f} {len(grp):5d} {t.mean():+8.3f} {sd:10.3f}")
+            table.append(item)
+        out["t0_by_input_voltage" if by_vin else "t0_by_voltage"] = table
 
     # --- 燃圧別（t0 を共通として流量を水準ごとに計算）---
     pres_rows = [r for r in rows if r["p"] and r["phase"].startswith("P4")]

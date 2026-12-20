@@ -22,6 +22,8 @@ Arduino UNO R4（RA4M1）/ 互換環境上で動作するエコラン車両用EC
 - [src/map_console.cpp](src/map_console.cpp) : USB シリアル経由の MAP 書き換えコンソール
 - [src/fastestdigitalRW.hpp](src/fastestdigitalRW.hpp) : ボード別最速 GPIO
 - [tools/send_map.py](tools/send_map.py) : PC 側の MAP 転送スクリプト
+- [tab5/](tab5/) : M5Stack Tab5（キーボード付き）で動く MAP チューナ（PC の代わり。[使い方](#m5stack-tab5-の-map-チューナpc-の代わり)）
+- [tools/tab5_remote.py](tools/tab5_remote.py) : Tab5 の画面の取り込みと、キー・タッチの代行（動作確認用）
 - [tools/strategy_sim.py](tools/strategy_sim.py) : 加速・惰行パターンの走行シミュレータ（パラメータは `tools/strategy/`）
 - [document/motegi_strategy_2026.md](document/motegi_strategy_2026.md) : 2026 全国大会（もてぎ）の走行戦略
 - [lib/AGTimer_R4_Library](lib/AGTimer_R4_Library) : 周期タイマ
@@ -267,6 +269,65 @@ Pages 版にはローカルサーバが居ないため、「ローカルサー�
 ```sh
 node --test "webgui/test/*.test.mjs"   # 検証規則・CRC・編集操作・行分類
 python3 tools/test_map_protocol.py     # プロトコル往復（モックECU）
+```
+
+### M5Stack Tab5 の MAP チューナ（PC の代わり）
+
+M5Stack Tab5 と純正の Tab5 Keyboard だけで、MAP の表示・編集・転送・保存とライブトレースができる（[tab5/](tab5/)）。  
+ECU のファームは Web GUI と共通で、Tab5 のための変更は要らない（`proto=5` のファームが必要）。
+
+つなぎ方:
+
+- Tab5 の **USB-A** と UNO R4 Minima の USB-C をケーブルでつなぐ。つなぐと自動で MAP を読み出す
+- Tab5 の USB-C は、給電と書き込みに使う
+- CSV と記録は microSD のルートに置く（無くても MAP の編集はできる）
+
+ビルドと書き込み（Tab5 の USB-C を PC につなぐ）:
+
+```sh
+pio run -d tab5 -t upload
+```
+
+画面は、左が噴射時間と点火進角のグラフ、右が MAP の表。  
+セルとグラフの点はタッチで選べ、点は上下のドラッグで編集できる。  
+今の回転数でファームが採用している行を、グラフと表に示す。
+
+| キー | 動作 |
+| --- | --- |
+| 矢印 / `Tab` | セルの移動 / 列の切り替え |
+| `Aa`+上下、スペース、`Ctrl+A` / `A` | 範囲選択、行の選択、全選択 / 解除 |
+| 数字、`Enter` | 値を直接入力（`Enter` で確定、`Esc` で取り消し） |
+| `+` `-` / `]` `[` / `P` `O` | ±1 段 / ±10 段 / ±5% |
+| `I` / `S` | 選択範囲の線形補間 / 平滑化 |
+| `Ctrl+Z` / `Ctrl+Y` / `V` | 元に戻す / やり直す / 実機の値へ戻す |
+| `N` / `Del` | 行の追加 / 削除 |
+| `R` | 実機から読み出す |
+| `Ctrl+Enter` / `T` | 変更した行だけ送る / 全行を転送する（どちらも RAM へ） |
+| `Ctrl+S` / `Ctrl+L` / `Ctrl+D` | EEPROM へ保存 / EEPROM から読み直す / 内蔵 MAP へ戻す |
+| `L` | ライブ適用の ON / OFF |
+| `F` / `W` / `G` | CSV を開く / CSV に保存 / テレメトリの記録の開始・停止 |
+| `C` / `H` / `E` | 滞在時間を消す / 滞在時間の表示の切り替え / 警告の一覧 |
+| `M` | メニュー（上の操作をタッチでも実行できる） |
+
+検証規則と安全のための制限は Web GUI と同じ（送信前の検証、転送後の CRC の照合、稼働中の保存と RPM 列の編集の禁止、ライブ適用の変化量の上限と 60 秒での自動解除）。  
+違いは次のとおり。
+
+- 稼働中とみなすのは `eng` が ON のとき、または **100rpm 以上**のとき。  
+  ベンチでは止まっていても 15rpm ほどのノイズが出るため。保存を受け付けるかどうかは、最後はファームが判定する
+- 噴射終了角は表で編集する（グラフは無い）
+- テレメトリの記録の再生はできない
+
+テストは実機なしで走る（C++ コンパイラが必要）。
+
+```sh
+tab5/test/run.sh
+```
+
+実機の確認には [tools/tab5_remote.py](tools/tab5_remote.py) を使う（Tab5 の USB-C を PC につなぐ）。
+
+```sh
+~/.platformio/penv/bin/python tools/tab5_remote.py status screenshot out.png
+~/.platformio/penv/bin/python tools/tab5_remote.py key down key + screenshot out.png
 ```
 
 ### MAP の書き換え（PC 側スクリプト）

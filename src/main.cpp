@@ -38,6 +38,11 @@ void IRAM_ATTR ReadNe_ISR();
 // 下がり、5msでは内蔵イグナイタの電流制限(約7.9A)の7〜8割までしか充電できないため延ばす。
 // 必要時間の目安は 約77mVs ÷ 通電中の端子電圧（Issue #12 で実測）。
 #define Dwell_Time_CRANK_US  6500
+// 通電時間の保護上限に足す余裕 [us]。点火は角度（360 - calculatedIGN_CA）で決め、
+// 時間条件は角度に届かないとき（停止・失速、頭出しの失敗など）の保護だけに使う。
+// 通電開始角は速い側の回転周期から決まり、圧縮行程では回転が遅いため、
+// 時間条件をドゥエルと同じにすると目標角より先に火花が飛ぶ（2500 rpm で約 6°、Issue #31）。
+#define Dwell_Guard_US       2000
 #define TACHO_TIMEOUT_US     1200000UL // Zパルスがこの時間途絶えたら回転数を0とみなす [us]
 // カムパルスがこの時間途絶えたら同期喪失とみなし cycleReset() を呼び直す [us]。
 // クランキング1サイクル(600rpmで200ms)より長くすること。短いと毎サイクル発動し、
@@ -456,8 +461,9 @@ void Routine() {
 
   // 点火ON_HOLD状態の処理
   if (IGN_Status == 2) {
-    // 進角角度に達したら or ドゥエル時間が経過したらOFF
-    if (Ne_deg >= 360 - calculatedIGN_CA || micros() - timeNow_IGN_ON >= Dwell_Time_Act_US) {
+    // 進角角度に達したらOFF。時間条件は保護用の上限（ドゥエル + Dwell_Guard_US）
+    if (Ne_deg >= 360 - calculatedIGN_CA ||
+        micros() - timeNow_IGN_ON >= (unsigned long)Dwell_Time_Act_US + Dwell_Guard_US) {
       timeNow_IGN_OFF = micros();
       fastestdigitalWrite(IGN_OUT, HIGH);
       IGN_Status = 1;

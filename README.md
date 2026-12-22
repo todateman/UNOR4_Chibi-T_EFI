@@ -58,6 +58,7 @@ pio device monitor -b 115200
 | TACHO_RPM_MAX | 6000 | レブリミット <BR> （回転数上限保護） |
 | Dwell_Time_US | 5000 | ドゥエル時間（us） <BR> IGコイルへの充電時間 |
 | Dwell_Time_CRANK_US | 6500 | クランキング中（スタータON中）のドゥエル時間（us） <BR> スタータ負荷による電圧低下の補償 |
+| Dwell_Guard_US | 2000 | 通電時間の保護上限に足す余裕（us） <BR> 点火は角度で決め、ドゥエル＋この値で強制的に遮断 |
 | start_RPM | 1500 | スタータ自動停止の判定回転数（RPM） <BR> MAP切替用の専用定数ではない |
 
 始動時・通常時で切り替わる専用定数（`start_INJ_time` 等）は無い。  
@@ -165,7 +166,8 @@ gasml += ( (Δt * 0.0000007) + 0.0015 ) / FUEL_CAL_DIV
 - ドゥエル時間（µs）: `Dwell_Time_US`（クランキング中は `Dwell_Time_CRANK_US`）。適用中の値は `Dwell_Time_Act_US`
   - ドゥエル時間をクランク角に変換: `Dwell_Time_CA = Dwell_Time_Act_US * 360 / tachoWidth`
 - 条件: `Ne_deg >= (360 - calculatedIGN_CA - Dwell_Time_CA)` で点火 LOW  
-- 保持: クランク角が `360 - calculatedIGN_CA` に達する or `Dwell_Time_Act_US` 経過で HIGH 戻し  
+- 保持: クランク角が `360 - calculatedIGN_CA` に達したら HIGH 戻し。`Dwell_Time_Act_US + Dwell_Guard_US` 経過は保護用の上限（停止・失速時など）  
+  - 通電開始角は直前の速い回転の周期から決まり、圧縮行程では回転が遅くなるため、実際の通電時間は `Dwell_Time_Act_US` より少し長くなる（2500 rpm で約 5.4 ms）。時間で遮断すると目標角より早く点火する（Issue #31）
 - 点火: HIGH 戻しの瞬間にスパークプラグから放電
 
 ## MAP
